@@ -1,51 +1,23 @@
 // Classic script: works over https://, http://, and file://.
 (function () {
-const x25519 = globalThis.x25519;
+const NobleCurves = globalThis.NobleCurves;
 
-// Weak DH parameters for educational/demo purposes ONLY - DO NOT USE FOR SECURE COMMUNICATIONS
-const DH_PARAMS = { p: 2n ** 128n - 159n, g: 2n };
-const LOW_DH_P = 2n ** 192n - 2n ** 64n - 1n; // Approximate 192-bit prime for low mode
+const MODES = {
+  x448: { keySizeBytes: 56, payloadWordCount: 42, publicWordCount: 43, privateWordCount: 42 },
+  x25519: { keySizeBytes: 32, payloadWordCount: 24, publicWordCount: 25, privateWordCount: 24 }
+};
 
-function modPow(base, exp, mod) {
-  let res = 1n;
-  base = base % mod;
-  while (exp > 0n) {
-    if (exp & 1n) res = (res * base) % mod;
-    base = (base * base) % mod;
-    exp >>= 1n;
-  }
-  return res;
-}
-
-function bigIntToBytes(n, len) {
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[len - 1 - i] = Number(n & 255n);
-    n >>= 8n;
-  }
-  return bytes;
-}
-
-function bytesToBigInt(bytes) {
-  return bytes.reduce((n, b) => (n << 8n) | BigInt(b), 0n);
+function curveFor(modeName) {
+  if (!NobleCurves) throw new Error("curve library not loaded");
+  return modeName === "x25519" ? NobleCurves.x25519 : NobleCurves.x448;
 }
 
 function getMnemonicFormat(wordCount) {
-  const group = "x x x ";
-  const numGroups = wordCount / 3;
-  return group.repeat(numGroups);
+  return Array.from({ length: wordCount }, () => "x").join(" ");
 }
 
 function sharedSecretWordCount() {
-  if (mode === "demo") return 6;
-  if (mode === "low") return 9;
   return 12;
-}
-
-function sharedSecretByteLength() {
-  if (mode === "demo") return 8;
-  if (mode === "low") return 12;
-  return 16;
 }
 
 window.onerror = function(msg, url, line) {
@@ -158,23 +130,27 @@ function updateInputFields() {
     for (let i = 0; i < wordCount; i++) {
         const pair = document.createElement("div");
         pair.className = "word-pair";
+        const isChecksum = i === wordCount - 1;
+        if (isChecksum) pair.classList.add("word-pair-checksum");
 
         const label = document.createElement("label");
-        label.textContent = `${i + 1}:`;
+        label.textContent = isChecksum ? `${i + 1} ✓` : `${i + 1}:`;
         label.className = "word-num";
         label.htmlFor = `partner-word-${i + 1}`;
+        if (isChecksum) label.title = "Checksum word";
 
         const input = document.createElement("input");
         input.type = "text";
         input.id = `partner-word-${i + 1}`;
-        input.className = "word-input";
+        input.className = isChecksum ? "word-input word-checksum" : "word-input";
         input.maxLength = 7;
-        input.setAttribute("aria-label", `Word ${i + 1}`);
+        input.setAttribute("aria-label", isChecksum ? `Word ${i + 1}, checksum` : `Word ${i + 1}`);
         input.setAttribute("spellcheck", "false");
         input.setAttribute("autocapitalize", "none");
         input.setAttribute("autocorrect", "off");
         input.setAttribute("autocomplete", "off");
-        input.setAttribute("enterkeyhint", "next");
+        input.setAttribute("enterkeyhint", isChecksum ? "done" : "next");
+        if (isChecksum) input.placeholder = "checksum";
 
         input.addEventListener("input", () => {
             input.classList.remove("word-invalid");
@@ -248,26 +224,30 @@ function updateInputFields() {
     }
 
     setHeadingWordCount("publicKeyHeader", wordCount);
-    setHeadingWordCount("privateKeyHeader", wordCount);
+    setHeadingWordCount("privateKeyHeader", privateWordCount);
     setHeadingWordCount("partnerKeyHeader", wordCount);
     setHeadingWordCount("sharedSecretHeader", sharedSecretWordCount());
     document.querySelectorAll("[data-count='public']").forEach((el) => {
         el.textContent = String(wordCount);
+    });
+    document.querySelectorAll("[data-count='private']").forEach((el) => {
+        el.textContent = String(privateWordCount);
     });
     document.querySelectorAll("[data-count='secret']").forEach((el) => {
         el.textContent = String(sharedSecretWordCount());
     });
     const partnerTip = document.querySelector("#partnerKeyHeader .tooltiptext");
     if (partnerTip) {
-        partnerTip.textContent = partnerTip.textContent.replace(/\d+ words/, `${wordCount} words`);
+        partnerTip.textContent = `Type the ${wordCount} words your buddy reads to you. The last word is a checksum.`;
     }
     updateWordCount();
 }
 
-// Global variables for security mode management
-let keySizeBytes = 32;
-let wordCount = 24;
-let mode = 'high';  // Default to high security - users must explicitly choose weak modes
+let keySizeBytes = 56;
+let payloadWordCount = 42;
+let wordCount = 43;
+let privateWordCount = 42;
+let mode = "x448";
 let privateKey;
 let privateKeyText = "";
 let privateKeyHidden = true;
@@ -300,34 +280,45 @@ function togglePrivateKeyVisibility() {
     renderPrivateKey();
 }
 
-function clearGeneratedSecrets() {
-    document.getElementById("publicKeyMnemonic").value = "";
-    setPrivateKeyText("");
-    document.getElementById("suggestedSharedPassword").value = "";
-    document.getElementById("sharedSecretMnemonic").value = "";
+function wipePrivateKey() {
+    if (privateKey && typeof privateKey.fill === "function") privateKey.fill(0);
     privateKey = undefined;
 }
 
-function showModeWarning(val) {
-    const warning = document.getElementById("demoWarning");
-    if (val === "demo") {
-        warning.hidden = false;
-        warning.textContent = "Demo mode uses 128-bit cryptography (12 public words, 6 secret words). Do not use it for confidential communications. It is here for learning and testing.";
-    } else if (val === "low") {
-        warning.hidden = false;
-        warning.textContent = "Low mode uses 192-bit cryptography (18 public words, 9 secret words). Do not use it for confidential communications. It is here for testing.";
+function clearDerivedOutputs() {
+    document.getElementById("suggestedSharedPassword").value = "";
+    document.getElementById("sharedSecretMnemonic").value = "";
+}
+
+function clearGeneratedSecrets() {
+    document.getElementById("publicKeyMnemonic").value = "";
+    setPrivateKeyText("");
+    clearDerivedOutputs();
+    wipePrivateKey();
+}
+
+function showModeNotice(val) {
+    const notice = document.getElementById("x25519Notice");
+    if (!notice) return;
+    if (val === "x25519") {
+        notice.hidden = false;
+        notice.textContent = "X25519 is the shorter option (25 words). 256-bit elliptic curves are being replaced in favor of 384-bit and larger curves, and post-quantum hybrids where practical. Prefer X448 unless you need the shorter public address.";
     } else {
-        warning.hidden = true;
-        warning.textContent = "";
+        notice.hidden = true;
+        notice.textContent = "";
     }
 }
 
 function applySecurityMode(val) {
-    mode = val;
-    keySizeBytes = val === "demo" ? 16 : (val === "low" ? 24 : 32);
-    wordCount = val === "demo" ? 12 : (val === "low" ? 18 : 24);
+    const next = MODES[val] ? val : "x448";
+    const spec = MODES[next];
+    mode = next;
+    keySizeBytes = spec.keySizeBytes;
+    payloadWordCount = spec.payloadWordCount;
+    wordCount = spec.publicWordCount;
+    privateWordCount = spec.privateWordCount;
     updateInputFields();
-    showModeWarning(val);
+    showModeNotice(next);
     clearGeneratedSecrets();
 }
 
@@ -344,29 +335,40 @@ function setBusy(button, busy) {
     button.classList.toggle("is-busy", busy);
 }
 
+function clampPrivateKey(bytes, modeName) {
+    if (modeName === "x25519") {
+        bytes[0] &= 248;
+        bytes[31] &= 127;
+        bytes[31] |= 64;
+    } else {
+        bytes[0] &= 252;
+        bytes[55] |= 128;
+    }
+    return bytes;
+}
+
+function isAllZero(bytes) {
+    let acc = 0;
+    for (let i = 0; i < bytes.length; i++) acc |= bytes[i];
+    return acc === 0;
+}
+
+function encodePublicAddress(publicKey) {
+    const payload = mnemonic.encode([...publicKey], getMnemonicFormat(payloadWordCount)).trim();
+    const checksum = mnemoPublicKeyChecksumWord(mode, publicKey, mn_words);
+    return payload + " " + checksum;
+}
+
 function generateKeys() {
     const button = document.querySelector(".generate-keys");
     setBusy(button, true);
     clearGeneratedSecrets();
 
     try {
-        if (mode === "demo" || mode === "low") {
-            const len = mode === "demo" ? 16 : 24;
-            const prime = mode === "demo" ? DH_PARAMS.p : LOW_DH_P;
-            const privBytes = crypto.getRandomValues(new Uint8Array(len));
-            privateKey = bytesToBigInt(privBytes);
-            const pubBytes = bigIntToBytes(modPow(DH_PARAMS.g, privateKey, prime), len);
-            document.getElementById("publicKeyMnemonic").value = mnemonic.encode([...pubBytes], getMnemonicFormat(wordCount));
-            setPrivateKeyText(mnemonic.encode([...privBytes], getMnemonicFormat(wordCount)));
-        } else {
-            privateKey = crypto.getRandomValues(new Uint8Array(32));
-            privateKey[0] &= 248;
-            privateKey[31] &= 127;
-            privateKey[31] |= 64;
-            const publicKey = x25519.getPublicKey(privateKey);
-            document.getElementById("publicKeyMnemonic").value = mnemonic.encode([...publicKey], getMnemonicFormat(wordCount));
-            setPrivateKeyText(mnemonic.encode([...privateKey], getMnemonicFormat(wordCount)));
-        }
+        privateKey = clampPrivateKey(crypto.getRandomValues(new Uint8Array(keySizeBytes)), mode);
+        const publicKey = curveFor(mode).getPublicKey(privateKey);
+        document.getElementById("publicKeyMnemonic").value = encodePublicAddress(publicKey);
+        setPrivateKeyText(mnemonic.encode([...privateKey], getMnemonicFormat(privateWordCount)));
         setBusy(button, false);
     } catch (err) {
         console.error("Key generation failed");
@@ -375,12 +377,19 @@ function generateKeys() {
     }
 }
 
+function checksumError() {
+    const error = new Error("checksum");
+    error.code = "checksum";
+    return error;
+}
+
 function deriveSharedSecret() {
     const confirmed = confirm("Have you confirmed your friend’s voice over a call? Press OK to continue.");
     if (!confirmed) return;
 
     const button = document.querySelector(".derive-secret");
     setBusy(button, true);
+    clearDerivedOutputs();
 
     try {
         if (!privateKey) {
@@ -408,31 +417,43 @@ function deriveSharedSecret() {
             return;
         }
 
-        const partnerKeyBytes = mnemonic.decode(words.join(" "));
+        const payloadWords = words.slice(0, payloadWordCount);
+        const givenChecksum = words[words.length - 1].toLowerCase();
+        const partnerKeyBytes = Uint8Array.from(mnemonic.decode(payloadWords.join(" ")));
         if (partnerKeyBytes.length !== keySizeBytes) {
             throw new Error(`Partner key must be ${keySizeBytes} bytes`);
         }
 
-        let sharedBytes;
-        if (mode === "demo" || mode === "low") {
-            const len = mode === "demo" ? 16 : 24;
-            const prime = mode === "demo" ? DH_PARAMS.p : LOW_DH_P;
-            const shared = modPow(bytesToBigInt(partnerKeyBytes), privateKey, prime);
-            sharedBytes = bigIntToBytes(shared, len);
-        } else {
-            sharedBytes = x25519.getSharedSecret(privateKey, new Uint8Array(partnerKeyBytes));
+        const expectedChecksum = mnemoPublicKeyChecksumWord(mode, partnerKeyBytes, mn_words);
+        if (givenChecksum !== expectedChecksum) {
+            throw checksumError();
         }
-        const sharedSecretShort = sharedBytes.slice(0, sharedSecretByteLength());
+
+        const partnerKey = new Uint8Array(partnerKeyBytes);
+        if (isAllZero(partnerKey)) {
+            throw new Error("invalid public key");
+        }
+
+        const sharedBytes = curveFor(mode).getSharedSecret(privateKey, partnerKey);
+        if (isAllZero(sharedBytes)) {
+            throw new Error("invalid public key");
+        }
+
+        const sharedSecretShort = mnemoDeriveSharedMnemonicBytes(sharedBytes, mode);
         const sharedMnemonic = mnemonic.encode([...sharedSecretShort], getMnemonicFormat(sharedSecretWordCount()));
-        const password = generateSuggestedPassword(sharedSecretShort);
+        const password = generateSuggestedPassword(sharedBytes, mode);
 
         document.getElementById("sharedSecretMnemonic").value = sharedMnemonic;
         document.getElementById("suggestedSharedPassword").value = password;
 
         setBusy(button, false);
     } catch (err) {
-        console.error("Shared-secret derivation failed");
-        alert("Invalid public key. Check the words and try again.");
+        if (err && err.code === "checksum") {
+            alert("One or more words appear mistyped or misheard. Check your buddy’s public address, including the last checksum word, and try again.");
+        } else {
+            console.error("Shared-secret derivation failed");
+            alert("Invalid public key. Check the words and try again.");
+        }
         setBusy(button, false);
     }
 }
@@ -442,10 +463,14 @@ function initializeApp() {
         if (typeof mnemonic === "undefined") throw new Error("mnemonic.js not loaded");
         if (typeof mn_words === "undefined") throw new Error("mn_words not defined");
         if (typeof Awesomplete === "undefined") throw new Error("Awesomplete not loaded");
-        if (!x25519 || typeof x25519.getPublicKey !== "function") throw new Error("X25519 library not loaded");
+        if (!NobleCurves || typeof NobleCurves.x448?.getPublicKey !== "function" || typeof NobleCurves.x25519?.getPublicKey !== "function") {
+            throw new Error("curve library not loaded");
+        }
         if (typeof generateSuggestedPassword !== "function") throw new Error("password.js not loaded");
+        if (typeof mnemoHkdfSha256 !== "function") throw new Error("HKDF helper not loaded");
+        if (typeof mnemoPublicKeyChecksumWord !== "function") throw new Error("checksum helper not loaded");
 
-        updateInputFields();
+        applySecurityMode("x448");
 
         document.querySelector(".toggle-theme").addEventListener("click", toggleTheme);
         document.querySelector(".generate-keys").addEventListener("click", generateKeys);
@@ -461,20 +486,8 @@ function initializeApp() {
         });
 
         document.getElementById("securityLevel").addEventListener("change", (e) => {
-            const val = e.target.value;
-            if (val === mode) return;
-            if (val !== "high") {
-                const label = val === "demo" ? "Demo" : "Low";
-                const ok = confirm(`${label} mode uses weak cryptography and is only for learning or testing. Switch to it?`);
-                if (!ok) {
-                    e.target.value = mode;
-                    return;
-                }
-            }
-            applySecurityMode(val);
+            applySecurityMode(e.target.value);
         });
-
-        showModeWarning("high");
     } catch (error) {
         console.error("Setup error:", error);
         alert("App failed to start: " + error.message);

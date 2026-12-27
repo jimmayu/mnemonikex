@@ -1,4 +1,5 @@
-/* Pure-JS SHA-256 and suggested-password derivation.
+/* Pure-JS SHA-256, HMAC-SHA256, HKDF-SHA256, public-key checksum,
+   and suggested-password derivation.
    Works on https://, http://localhost, and file:// with a local hash. */
 (function (global) {
   const K = new Uint32Array([
@@ -17,13 +18,29 @@
   }
 
   function toBytes(message) {
+    if (message == null) return new Uint8Array(0);
     if (typeof message === "string") {
       return new TextEncoder().encode(message);
     }
     if (ArrayBuffer.isView(message)) {
       return new Uint8Array(message.buffer, message.byteOffset, message.byteLength);
     }
+    if (Array.isArray(message)) {
+      return Uint8Array.from(message);
+    }
     throw new Error("SHA-256 expects a string or byte array");
+  }
+
+  function concatBytes(parts) {
+    let total = 0;
+    for (const part of parts) total += part.length;
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const part of parts) {
+      out.set(part, offset);
+      offset += part.length;
+    }
+    return out;
   }
 
   function sha256Bytes(message) {
@@ -83,41 +100,108 @@
     return Array.from(sha256Bytes(message), (b) => b.toString(16).padStart(2, "0")).join("");
   }
 
+  function hmacSha256(key, message) {
+    const blockSize = 64;
+    let keyBytes = toBytes(key);
+    if (keyBytes.length > blockSize) keyBytes = sha256Bytes(keyBytes);
+    const padded = new Uint8Array(blockSize);
+    padded.set(keyBytes);
+    const ipad = new Uint8Array(blockSize);
+    const opad = new Uint8Array(blockSize);
+    for (let i = 0; i < blockSize; i++) {
+      ipad[i] = padded[i] ^ 0x36;
+      opad[i] = padded[i] ^ 0x5c;
+    }
+    const inner = sha256Bytes(concatBytes([ipad, toBytes(message)]));
+    return sha256Bytes(concatBytes([opad, inner]));
+  }
+
+  function hkdfExtract(salt, ikm) {
+    const saltBytes = toBytes(salt);
+    const saltKey = saltBytes.length === 0 ? new Uint8Array(32) : saltBytes;
+    return hmacSha256(saltKey, ikm);
+  }
+
+  function hkdfExpand(prk, info, length) {
+    if (!Number.isInteger(length) || length < 0 || length > 255 * 32) {
+      throw new Error("HKDF length is out of range");
+    }
+    const infoBytes = toBytes(info);
+    const blocks = Math.ceil(length / 32) || 0;
+    const out = new Uint8Array(length);
+    let previous = new Uint8Array(0);
+    let offset = 0;
+    for (let i = 1; i <= blocks; i++) {
+      previous = hmacSha256(prk, concatBytes([previous, infoBytes, Uint8Array.of(i)]));
+      const take = Math.min(32, length - offset);
+      out.set(previous.subarray(0, take), offset);
+      offset += take;
+    }
+    return out;
+  }
+
+  function hkdfSha256(ikm, salt, info, length) {
+    return hkdfExpand(hkdfExtract(salt, ikm), info, length);
+  }
+
+  const MNEMONIC_WORD_COUNT = 1633;
+
+  function mnemonicWordList(words) {
+    if (words && words.length === MNEMONIC_WORD_COUNT) return words;
+    if (words && words.length === MNEMONIC_WORD_COUNT + 1 && words[0] == null) {
+      return words.slice(1);
+    }
+    if (global.mn_words && global.mn_words.length === MNEMONIC_WORD_COUNT + 1) {
+      return global.mn_words.slice(1);
+    }
+    throw new Error("mnemonic word list missing");
+  }
+
+  function publicKeyChecksumWord(mode, publicKeyBytes, words) {
+    const prefix = new TextEncoder().encode("mnemonikex-pk-v2|" + mode + "|");
+    const digest = sha256Bytes(concatBytes([prefix, toBytes(publicKeyBytes)]));
+    const value = ((digest[0] * 0x1000000) + (digest[1] << 16) + (digest[2] << 8) + digest[3]) >>> 0;
+    const list = mnemonicWordList(words);
+    return list[value % list.length];
+  }
+
   const CHARSET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*";
   const CHARSET_LEN = CHARSET.length;
   const REJECT_LIMIT = 256 - (256 % CHARSET_LEN);
 
-  function suggestedPasswordLength(secretByteLength) {
-    const bits = secretByteLength * 8;
-    return Math.max(1, Math.floor(bits / Math.log2(CHARSET_LEN)));
+  function suggestedPasswordLength(mode) {
+    return mode === "x25519" ? 20 : 24;
   }
 
-  function generateSuggestedPassword(sharedSecretBytes) {
+  function generateSuggestedPassword(sharedSecretBytes, mode) {
     const secret = toBytes(sharedSecretBytes);
-    const length = suggestedPasswordLength(secret.length);
+    const curveMode = mode === "x25519" ? "x25519" : "x448";
+    const length = suggestedPasswordLength(curveMode);
+    const stream = hkdfSha256(secret, new Uint8Array(0), "mnemonikex-v2-password|" + curveMode, 256);
     let password = "";
-    let counter = 0;
-    while (password.length < length) {
-      const block = new Uint8Array(secret.length + 4);
-      block.set(secret, 0);
-      block[secret.length] = (counter >>> 24) & 255;
-      block[secret.length + 1] = (counter >>> 16) & 255;
-      block[secret.length + 2] = (counter >>> 8) & 255;
-      block[secret.length + 3] = counter & 255;
-      const digest = sha256Bytes(block);
-      for (let i = 0; i < digest.length && password.length < length; i++) {
-        const value = digest[i];
-        if (value < REJECT_LIMIT) password += CHARSET[value % CHARSET_LEN];
-      }
-      counter += 1;
-      if (counter > 10000) throw new Error("password derivation exhausted");
+    for (let i = 0; i < stream.length && password.length < length; i++) {
+      const value = stream[i];
+      if (value < REJECT_LIMIT) password += CHARSET[value % CHARSET_LEN];
     }
+    if (password.length < length) throw new Error("password derivation exhausted");
     return password;
+  }
+
+  function deriveSharedMnemonicBytes(sharedSecretBytes, mode) {
+    const curveMode = mode === "x25519" ? "x25519" : "x448";
+    return hkdfSha256(toBytes(sharedSecretBytes), new Uint8Array(0), "mnemonikex-v2-mnemonic|" + curveMode, 16);
   }
 
   global.mnemoSha256 = sha256Bytes;
   global.mnemoSha256Hex = sha256Hex;
+  global.mnemoHmacSha256 = hmacSha256;
+  global.mnemoHkdfExtract = hkdfExtract;
+  global.mnemoHkdfExpand = hkdfExpand;
+  global.mnemoHkdfSha256 = hkdfSha256;
+  global.mnemoPublicKeyChecksumWord = publicKeyChecksumWord;
+  global.mnemoDeriveSharedMnemonicBytes = deriveSharedMnemonicBytes;
   global.generateSuggestedPassword = generateSuggestedPassword;
   global.suggestedPasswordLength = suggestedPasswordLength;
   global.MNEMO_PASSWORD_CHARSET = CHARSET;
+  global.MNEMONIC_WORDS_LENGTH = MNEMONIC_WORD_COUNT;
 })(typeof globalThis !== "undefined" ? globalThis : this);
