@@ -1,0 +1,34 @@
+name: Verify
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Confirm Chrome is available
+        run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            google-chrome --version
+          elif [ -x /usr/bin/google-chrome ]; then
+            /usr/bin/google-chrome --version
+          else
+            echo "google-chrome was not found on this runner; installing it."
+            sudo apt-get update
+            sudo apt-get install -y google-chrome-stable
+          fi
+
+      - name: Run tests
+        run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
