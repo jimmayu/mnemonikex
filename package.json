@@ -1,7 +1,7 @@
 {
   "name": "mnemonikex",
   "private": true,
-  "description": "Browser-based mnemonic X25519 key exchange",
+  "description": "Browser-based mnemonic X448 and X25519 key exchange",
   "license": "MIT",
   "scripts": {
     "test": "node test/verify-code.js && node test/word-entry.js"
