@@ -21,8 +21,6 @@
  THE SOFTWARE.
 */
 (function(exports) {
-console.log("mnemonic.js IIFE started");
-
 var MN_BASE = 1626;                    /* cubic root of 2^32, rounded up */
 var MN_REMAINDER = 7;                  /* extra words for 24 bit remainders */
 var MN_WORDS = MN_BASE + MN_REMAINDER; /* total number of words */
@@ -312,14 +310,7 @@ var mn_words = [
   "yes"
 ];
 
-// Debug and force global assignment
-console.log("mn_words defined inside IIFE:", mn_words);
-if (typeof mn_words === "undefined") {
-    console.error("mn_words is undefined inside IIFE");
-} else {
-    window.mn_words = mn_words;
-    console.log("mn_words assigned to window:", window.mn_words);
-}
+window.mn_words = mn_words;
 
 var mn_word_index_map; /* object mapping words to array indices */
 

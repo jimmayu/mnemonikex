@@ -6,6 +6,7 @@ This document describes the threat model and the cryptographic behavior of the c
 
 - **Passive eavesdropping on the exchange channel.** An observer who hears or records the public mnemonic words still cannot compute the shared secret without one party's private key. High mode uses X25519.
 - **Server-side compromise.** The app is static client-side code. It sends no keys, words, or secrets to a server, so there is no application backend to breach.
+- **Unexpected script or network injection from the page itself.** `docs/index.html` includes a Content-Security-Policy meta tag that allows only same-origin scripts and styles, blocks connections, and forbids framing-related base and form targets.
 
 ## What MnemoNiKex does not protect against
 
@@ -23,8 +24,8 @@ This document describes the threat model and the cryptographic behavior of the c
 - Private keys are 32 bytes from `crypto.getRandomValues`, then clamped for X25519.
 - Public keys are 32 bytes, encoded as 24 words from the 1,633-word mnemonic list.
 - `x25519.getSharedSecret` returns a 32-byte shared secret. The app displays the **first 16 bytes (128 bits)** of that value, encoded as 12 mnemonic words.
-- No KDF, including HKDF, is applied before display.
-- The suggested 20-character password is a deterministic re-encoding of those same 16 bytes. It adds no entropy. The current mapping XORs neighboring secret bytes and reduces each result modulo a 70-character alphabet.
+- No KDF, including HKDF, is applied before the 12-word display. Changing that mnemonic derivation would be a separate protocol decision.
+- The suggested 20-character password is a deterministic re-encoding of those same 16 bytes. It adds no entropy. Derivation hashes the secret with SHA-256 in counter mode and maps digest bytes onto a 70-character alphabet with rejection sampling, so the password is unbiased and does not repeat a prefix at the suffix. Twenty characters from that alphabet carry about 122 bits, which stays within the 128-bit truncated secret.
 
 **Mnemonic encoding**
 
@@ -33,8 +34,12 @@ This document describes the threat model and the cryptographic behavior of the c
 
 **Low and Demo modes**
 
-- Low: 24-byte finite-field DH keys, 18 public words, first 12 bytes of the shared value shown as 9 words.
-- Demo: 16-byte finite-field DH keys, 12 public words, first 8 bytes of the shared value shown as 6 words.
+- Low: 24-byte finite-field DH keys, 18 public words, first 12 bytes of the shared value shown as 9 words. The suggested password is 15 characters.
+- Demo: 16-byte finite-field DH keys, 12 public words, first 8 bytes of the shared value shown as 6 words. The suggested password is 10 characters.
+
+**Local files**
+
+- `docs/index.html` can be opened directly as a `file://` URL in Chrome. Scripts load as classic files, and password derivation uses a local SHA-256 implementation so it does not depend on `crypto.subtle`.
 
 ## Reporting a vulnerability
 

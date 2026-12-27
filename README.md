@@ -11,11 +11,11 @@ A browser-based tool that lets two people agree on a shared secret over an untru
 3. Each person types the partner's words into the app.
 4. Both sides derive the same shared secret. In High mode that secret is shown as 12 words and a 20-character password.
 
-There is no server, account, or install step. Use the [live GitHub Pages site](https://jimmayu.github.io/mnemonikex/), or serve `docs/` over local HTTP.
+There is no server, account, or install step. Use the [live GitHub Pages site](https://jimmayu.github.io/mnemonikex/), open `docs/index.html` directly as a `file://` URL, or serve `docs/` over local HTTP.
 
 ## How to use
 
-1. Open [https://jimmayu.github.io/mnemonikex/](https://jimmayu.github.io/mnemonikex/), or a local HTTP server (see [Local development](#local-development)).
+1. Open [https://jimmayu.github.io/mnemonikex/](https://jimmayu.github.io/mnemonikex/), open `docs/index.html` directly in Chrome or another modern browser, or use a local HTTP server (see [Local development](#local-development)).
 2. Click **Create My Codes**.
 3. Read your **Public Address** to your partner on a voice call.
 4. Type your partner's words into the numbered fields. Autocomplete suggests words from the 1,633-word list.
@@ -38,17 +38,19 @@ Low and Demo modes use finite-field Diffie-Hellman with non-safe primes. They ex
 
 High mode generates an X25519 keypair with the browser cryptographic RNG (`crypto.getRandomValues`). The 32-byte public key is encoded as 24 words. After key agreement, the app takes the **first 16 bytes (128 bits)** of the 32-byte X25519 shared secret and encodes those 16 bytes as 12 words. It does **not** apply a KDF such as HKDF before display.
 
-The suggested password is a deterministic re-encoding of those same 16 bytes. It adds no extra entropy. The current mapping XORs neighboring secret bytes and reduces each result modulo a 70-character alphabet, so the password is another representation of the truncated secret.
+The suggested password is a deterministic, unbiased re-encoding of those same truncated secret bytes. It adds no extra entropy. Derivation uses SHA-256 in counter mode with rejection sampling into a 70-character alphabet, so the password does not repeat a prefix at the suffix and does not suffer modulo bias. High mode uses 20 characters (~122 bits from the 128-bit truncated secret). Low and Demo modes use shorter passwords that stay within their smaller secrets.
 
 Sharing a public key does not reveal the shared secret. Cryptography alone cannot tell you who sent a public key. Recognizing the other person's voice on a live call is the authentication step. If an attacker can impersonate that voice in real time, the check fails.
 
 Copied secrets remain on the OS clipboard until something else overwrites them.
 
+The page ships a Content-Security-Policy meta tag that allows only same-origin scripts and styles.
+
 Details: [PHILOSOPHY.md](PHILOSOPHY.md) and [SECURITY.md](SECURITY.md).
 
 ## Local development
 
-Serve `docs/` over HTTP. Chrome blocks ES module scripts (`type="module"`) when `docs/index.html` is opened directly as a `file://` URL.
+Open `docs/index.html` directly in Chrome as a `file://` URL, or serve `docs/` over HTTP:
 
 ```bash
 cd docs
@@ -62,7 +64,7 @@ From the repo root:
 npm test
 ```
 
-`npm test` runs `test/verify-code.js` (static checks) and `test/word-entry.js` (headless Chrome checks for word entry, offline loading, and High/Low/Demo exchanges). `test/word-entry.js` needs Chrome or Chromium. Set `CHROME_PATH` if the binary is not in a standard location.
+`npm test` runs `test/verify-code.js` (static checks) and `test/word-entry.js` (headless Chrome checks for word entry, `file://` loading, CSP, and High/Low/Demo exchanges). `test/word-entry.js` needs Chrome or Chromium. Set `CHROME_PATH` if the binary is not in a standard location.
 
 ## Project layout
 
@@ -70,12 +72,14 @@ npm test
 docs/                  Static app served by GitHub Pages
   index.html
   main.js              Key generation, key agreement, UI
+  password.js          SHA-256 and suggested-password derivation
   mnemonic.js          Mnemonic encode/decode
   mn_words.js          1,633-word mnemonic list
   noble-curves.js      Local @noble/curves X25519 bundle
   styles.css
   awesomplete.min.js   Autocomplete
   awesomplete.css
+  favicon.svg
 test/
   verify-code.js       Static checks
   word-entry.js        Browser checks
