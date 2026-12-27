@@ -1,3 +1,4 @@
+(function () {
 /* @noble/curves by Paul Miller, MIT. Local x25519 bundle so the page does not fetch a curve library. https://github.com/paulmillr/noble-curves */
 
 // node_modules/@noble/hashes/esm/crypto.js
@@ -2094,9 +2095,7 @@ _RistrettoPoint.BASE = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.
 _RistrettoPoint.ZERO = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.ZERO))();
 _RistrettoPoint.Fp = /* @__PURE__ */ (() => Fp)();
 _RistrettoPoint.Fn = /* @__PURE__ */ (() => Fn)();
-export {
-  x25519
-};
+globalThis.x25519 = x25519;
 /*! Bundled license information:
 
 @noble/hashes/esm/utils.js:
@@ -2110,3 +2109,5 @@ export {
 @noble/curves/esm/ed25519.js:
   (*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) *)
 */
+
+})();

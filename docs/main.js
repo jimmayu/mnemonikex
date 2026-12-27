@@ -1,7 +1,6 @@
-// main.js (ES Module version)
-console.log("Main script started");
-
-import { x25519 } from './noble-curves.js';
+// Classic script: works over https://, http://, and file://.
+(function () {
+const x25519 = globalThis.x25519;
 
 // Weak DH parameters for educational/demo purposes ONLY - DO NOT USE FOR SECURE COMMUNICATIONS
 const DH_PARAMS = { p: 2n ** 128n - 159n, g: 2n };
@@ -64,8 +63,7 @@ function copyWithExecCommand(text) {
     const helper = document.createElement("textarea");
     helper.value = text;
     helper.setAttribute("readonly", "");
-    helper.style.position = "fixed";
-    helper.style.left = "-9999px";
+    helper.className = "clipboard-helper";
     document.body.appendChild(helper);
     helper.select();
     let copied = false;
@@ -103,20 +101,6 @@ async function copyToClipboard(id) {
         button.textContent = copied ? "Copied!" : "Copy failed";
         setTimeout(() => { button.textContent = originalText; }, 2000);
     }
-}
-window.copyToClipboard = copyToClipboard;
-
-function generateSuggestedPassword(sharedSecretBytes) {
-    const charSet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*';
-    let password = '';
-    const byteLength = sharedSecretBytes.length;
-    let len = (byteLength === 16) ? 20 : Math.max(12, Math.ceil(byteLength * 8 / 6));
-    
-    for (let i = 0; i < len; i++) {
-        const index = sharedSecretBytes[i % byteLength] ^ sharedSecretBytes[(i + 1) % byteLength];
-        password += charSet[index % charSet.length];
-    }
-    return password.slice(0, len);
 }
 
 let awesompletes = [];
@@ -355,11 +339,16 @@ function toggleTheme() {
         : "Switch to Light Mode";
 }
 
-function generateKeys() {
-    const loading = document.querySelector(".generate-keys .loading");
-    if (loading) loading.style.display = "inline";
+function setBusy(button, busy) {
+    if (!button) return;
+    button.classList.toggle("is-busy", busy);
+}
 
-    console.log("Generating keypair...");
+function generateKeys() {
+    const button = document.querySelector(".generate-keys");
+    setBusy(button, true);
+    clearGeneratedSecrets();
+
     try {
         if (mode === "demo" || mode === "low") {
             const len = mode === "demo" ? 16 : 24;
@@ -378,48 +367,47 @@ function generateKeys() {
             document.getElementById("publicKeyMnemonic").value = mnemonic.encode([...publicKey], getMnemonicFormat(wordCount));
             setPrivateKeyText(mnemonic.encode([...privateKey], getMnemonicFormat(wordCount)));
         }
-        if (loading) loading.style.display = "none";
-        console.log("Keys generated and displayed");
+        setBusy(button, false);
     } catch (err) {
-        console.error("generateKeys error:", err);
+        console.error("Key generation failed");
         alert("Failed to generate keys. Try again.");
-        if (loading) loading.style.display = "none";
+        setBusy(button, false);
     }
 }
 
 function deriveSharedSecret() {
     const confirmed = confirm("Have you confirmed your friend’s voice over a call? Press OK to continue.");
     if (!confirmed) return;
-    
-    const loading = document.querySelector(".derive-secret .loading");
-    if (loading) loading.style.display = "inline";
-    
+
+    const button = document.querySelector(".derive-secret");
+    setBusy(button, true);
+
     try {
         if (!privateKey) {
             alert("Create your codes first!");
-            if (loading) loading.style.display = "none";
+            setBusy(button, false);
             return;
         }
-        
+
         const inputs = document.querySelectorAll("#partnerKeyInputs .word-input");
         const words = Array.from(inputs)
             .map(i => i.value.trim())
             .filter(w => w.length > 0);
-            
+
         if (words.length !== wordCount) {
             alert(`Please enter all ${wordCount} words.`);
-            if (loading) loading.style.display = "none";
+            setBusy(button, false);
             return;
         }
-        
-        const validWords = new Set(mn_words.slice(1));
-        const invalid = words.filter(w => !validWords.has(w.toLowerCase()));
+
+        const allowedWords = new Set(mn_words.slice(1));
+        const invalid = words.filter(w => !allowedWords.has(w.toLowerCase()));
         if (invalid.length > 0) {
             alert(`Invalid words: ${invalid.join(", ")}`);
-            if (loading) loading.style.display = "none";
+            setBusy(button, false);
             return;
         }
-        
+
         const partnerKeyBytes = mnemonic.decode(words.join(" "));
         if (partnerKeyBytes.length !== keySizeBytes) {
             throw new Error(`Partner key must be ${keySizeBytes} bytes`);
@@ -437,36 +425,34 @@ function deriveSharedSecret() {
         const sharedSecretShort = sharedBytes.slice(0, sharedSecretByteLength());
         const sharedMnemonic = mnemonic.encode([...sharedSecretShort], getMnemonicFormat(sharedSecretWordCount()));
         const password = generateSuggestedPassword(sharedSecretShort);
-        
+
         document.getElementById("sharedSecretMnemonic").value = sharedMnemonic;
         document.getElementById("suggestedSharedPassword").value = password;
-        
-        if (loading) loading.style.display = "none";
-        console.log("Shared secret generated");
+
+        setBusy(button, false);
     } catch (err) {
-        console.error("deriveSharedSecret error:", err);
+        console.error("Shared-secret derivation failed");
         alert("Invalid public key. Check the words and try again.");
-        if (loading) loading.style.display = "none";
+        setBusy(button, false);
     }
 }
 
 function initializeApp() {
     try {
-        console.log("Initializing app");
         if (typeof mnemonic === "undefined") throw new Error("mnemonic.js not loaded");
         if (typeof mn_words === "undefined") throw new Error("mn_words not defined");
         if (typeof Awesomplete === "undefined") throw new Error("Awesomplete not loaded");
-        
+        if (!x25519 || typeof x25519.getPublicKey !== "function") throw new Error("X25519 library not loaded");
+        if (typeof generateSuggestedPassword !== "function") throw new Error("password.js not loaded");
+
         updateInputFields();
-        
-        // Event listeners
+
         document.querySelector(".toggle-theme").addEventListener("click", toggleTheme);
         document.querySelector(".generate-keys").addEventListener("click", generateKeys);
         document.querySelector(".derive-secret").addEventListener("click", deriveSharedSecret);
         document.getElementById("togglePrivateKey").addEventListener("click", togglePrivateKeyVisibility);
         renderPrivateKey();
-        
-        // Copy buttons using data-target
+
         document.querySelectorAll(".copy-btn").forEach(btn => {
             btn.addEventListener("click", () => {
                 const targetId = btn.getAttribute("data-target");
@@ -474,7 +460,6 @@ function initializeApp() {
             });
         });
 
-        // Security level change handler - with clear warnings for weak modes
         document.getElementById("securityLevel").addEventListener("change", (e) => {
             const val = e.target.value;
             if (val === mode) return;
@@ -490,11 +475,15 @@ function initializeApp() {
         });
 
         showModeWarning("high");
-        console.log("App initialized successfully");
     } catch (error) {
         console.error("Setup error:", error);
         alert("App failed to start: " + error.message);
     }
 }
 
-document.addEventListener('DOMContentLoaded', initializeApp);
+if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeApp);
+} else {
+    initializeApp();
+}
+})();

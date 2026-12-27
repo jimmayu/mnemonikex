@@ -67,7 +67,27 @@ button:hover {
 .light-mode button:hover { background-color: #444444; }
 
 /* Loading spinner inside buttons */
-button .loading { margin-left: 8px; }
+button .loading {
+    display: none;
+    margin-left: 8px;
+}
+button.is-busy .loading {
+    display: inline;
+}
+
+.clipboard-helper {
+    position: fixed;
+    left: -9999px;
+}
+
+.clipboard-note {
+    font-size: 0.9rem;
+    color: #c8c8c8;
+    margin: 0.25rem 0 1rem;
+}
+.light-mode .clipboard-note {
+    color: #444444;
+}
 
 /* Select (not used now, kept for future) */
 select {
