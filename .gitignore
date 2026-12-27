@@ -4,6 +4,7 @@
 *.log
 *.zip
 *.tar.gz
+*.rar
 
 # OS-specific
 .DS_Store
@@ -25,9 +26,8 @@ __pycache__/
 # Claude Code local config
 .claude/
 
-# Awesomplete library source (only .min.js and .css are used, in public/)
+# Awesomplete library source (only .min.js and .css are used, in docs/)
 awesomplete-gh-pages/
-public/awesomplete-gh-pages/
 
 # Old prompt files
 *.prompt.md
@@ -37,11 +37,4 @@ public/awesomplete-gh-pages/
 .vscode/
 .idea/
 
-# Archives
-*.zip
-*.rar
 .aider*
-
-# Development directories (optional - uncomment if you don't want to track these)
-# test/
-# archive/

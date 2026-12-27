@@ -8,8 +8,27 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const docs = path.join(root, "docs");
-const chromeBin = ["/snap/bin/chromium", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
-  .find((bin) => fs.existsSync(bin));
+const chromeCandidates = [
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/local/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+  "/usr/bin/chrome",
+];
+
+function findChrome() {
+  const fromEnv = process.env.CHROME_PATH;
+  if (fromEnv) {
+    if (fs.existsSync(fromEnv)) return fromEnv;
+    console.error(`FAIL  CHROME_PATH is set to ${fromEnv} but that file was not found`);
+    process.exit(1);
+  }
+  return chromeCandidates.find((bin) => fs.existsSync(bin));
+}
+
+const chromeBin = findChrome();
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -122,7 +141,8 @@ function wordsOf(text) {
 
 async function main() {
   if (!chromeBin) {
-    console.error("FAIL  Chrome/Chromium was not found");
+    console.error("FAIL  Chrome/Chromium was not found.");
+    console.error("Set CHROME_PATH to a Chrome or Chromium binary, or install one of: " + chromeCandidates.join(", "));
     process.exit(1);
   }
   const server = await startServer();
