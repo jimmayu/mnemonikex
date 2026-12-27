@@ -183,9 +183,25 @@ async function main() {
   const consoleErrors = [];
   const consoleMessages = [];
   const checks = [];
+  function redactSecrets(value) {
+    if (value == null || typeof value !== "object") return value;
+    const clone = JSON.parse(JSON.stringify(value));
+    const walk = (node) => {
+      if (!node || typeof node !== "object") return;
+      for (const key of Object.keys(node)) {
+        if (/password|secret|private|copied/i.test(key) && typeof node[key] === "string") {
+          node[key] = node[key] ? `[redacted ${node[key].length} chars]` : "";
+        } else {
+          walk(node[key]);
+        }
+      }
+    };
+    walk(clone);
+    return clone;
+  }
   function check(name, ok, extra) {
     checks.push({ name, ok: !!ok });
-    console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  " + JSON.stringify(extra)}`);
+    console.log(`${ok ? "PASS" : "FAIL"}  ${name}${ok ? "" : "  " + JSON.stringify(redactSecrets(extra))}`);
   }
 
   try {
@@ -316,7 +332,7 @@ async function main() {
 
     const high = await exchange("high");
     check("high mode agrees on a 12-word secret", wordsOf(high.aResult.secret).length === 12 && high.aResult.secret === high.bResult.secret && high.aResult.password === high.bResult.password && high.aResult.password.length === 20, high.aResult);
-    check("high-mode password does not repeat its prefix at the suffix", !passwordRepeatsPrefix(high.aResult.password) && high.aResult.password === high.bResult.password, high.aResult.password);
+    check("high-mode password does not repeat its prefix at the suffix", !passwordRepeatsPrefix(high.aResult.password) && high.aResult.password === high.bResult.password, { length: high.aResult.password.length, matches: high.aResult.password === high.bResult.password, repeatsPrefix: passwordRepeatsPrefix(high.aResult.password) });
 
     await evalPage(send, high.a.sessionId, `document.querySelector(".generate-keys").click()`);
     await sleep(30);
@@ -330,11 +346,11 @@ async function main() {
     const demo = await exchange("demo");
     check("demo mode shows the warning and 12 entry boxes", demo.a.counts.inputs === 12 && demo.a.counts.warning === false && /6 words/.test(demo.a.counts.secretLabel), demo.a.counts);
     check("demo mode agrees on a 6-word secret", wordsOf(demo.aResult.secret).length === 6 && demo.aResult.secret === demo.bResult.secret && demo.aResult.alerts.length === 0, demo.aResult);
-    check("demo-mode password length matches the 64-bit secret", demo.aResult.password.length === 10 && demo.aResult.password === demo.bResult.password && !passwordRepeatsPrefix(demo.aResult.password), demo.aResult.password);
+    check("demo-mode password length matches the 64-bit secret", demo.aResult.password.length === 10 && demo.aResult.password === demo.bResult.password && !passwordRepeatsPrefix(demo.aResult.password), { length: demo.aResult.password.length, matches: demo.aResult.password === demo.bResult.password, repeatsPrefix: passwordRepeatsPrefix(demo.aResult.password) });
 
     const low = await exchange("low");
     check("low mode agrees on a 9-word secret", low.a.counts.inputs === 18 && wordsOf(low.aResult.secret).length === 9 && low.aResult.secret === low.bResult.secret, { counts: low.a.counts, secret: low.aResult.secret });
-    check("low-mode password length matches the 96-bit secret", low.aResult.password.length === 15 && low.aResult.password === low.bResult.password && !passwordRepeatsPrefix(low.aResult.password), low.aResult.password);
+    check("low-mode password length matches the 96-bit secret", low.aResult.password.length === 15 && low.aResult.password === low.bResult.password && !passwordRepeatsPrefix(low.aResult.password), { length: low.aResult.password.length, matches: low.aResult.password === low.bResult.password, repeatsPrefix: passwordRepeatsPrefix(low.aResult.password) });
 
     const distribution = await evalPage(send, sessionId, `(() => {
       const charset = MNEMO_PASSWORD_CHARSET;

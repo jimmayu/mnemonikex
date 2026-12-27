@@ -87,7 +87,9 @@ check("private key can be shown and hidden", indexHtml.includes('id="togglePriva
 check("secret length is written into the page copy", indexHtml.includes('data-count="secret"') && indexHtml.includes('data-count="public"'));
 check("page title is MnemoNiKex", /<title>MnemoNiKex(?: - Manual Key Exchange)?<\/title>/.test(indexHtml));
 check("CSP meta tag is present", indexHtml.includes('http-equiv="Content-Security-Policy"') && indexHtml.includes("default-src 'none'") && indexHtml.includes("script-src 'self'") && indexHtml.includes("style-src 'self'") && indexHtml.includes("connect-src 'none'") && indexHtml.includes("base-uri 'none'") && indexHtml.includes("form-action 'none'"));
-check("page has no inline style or handler attributes", !/\sstyle\s*=/.test(indexHtml) && !/\son[a-z]+\s*=/.test(indexHtml) && !/<style[\s>]/.test(indexHtml) && !/<script>/.test(indexHtml));
+const scriptTags = indexHtml.match(/<script\b[^>]*>/gi) || [];
+const hasInlineScript = scriptTags.some((tag) => !/\bsrc\s*=/.test(tag));
+check("page has no inline style or handler attributes", !/\sstyle\s*=/i.test(indexHtml) && !/\son[a-z]+\s*=/i.test(indexHtml) && !/<style[\s>]/i.test(indexHtml) && !hasInlineScript);
 check("clipboard reminder is on the page", /clipboard/i.test(indexHtml));
 check("key regeneration clears derived secrets", /function generateKeys\(\) \{[\s\S]*clearGeneratedSecrets\(\);/.test(mainJs));
 check("password derivation does not call Web Crypto digest APIs", !/\bcrypto\.subtle\b/.test(passwordJs) && !/\bcrypto\.subtle\b/.test(mainJs) && passwordJs.includes("mnemoSha256"));
